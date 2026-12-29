@@ -5,20 +5,21 @@ description: >
   implementations in isolated git worktrees → cross-agent judging → single-winner synthesis),
   cross-agent adversarial PR reviews (Round-1 full + Round-2 delta verification), and periodic
   multi-agent recording/incident audits across GitHub Copilot, Claude Code, OpenAI Codex, Gemini
-  CLI, and Grok CLI running in local iTerm2 tabs via the `it2` CLI and session transcripts (never
-  `computer-use` MCP or conflicting `cli resume`).
+  CLI, and Grok CLI running in local macOS iTerm2 (`it2`) or Windows native WezTerm (`wezterm cli`)
+  tabs and local session transcripts (never `computer-use` MCP or conflicting `cli resume`).
   Use whenever the user asks to start a roundtable ("开圆桌会议", "三方讨论", "多方圆桌"), run a
   multi-agent Bake-Off ("多 Agent 竞写", "平行实现择优", "让不同 AI 各写一版 PK"), invite Claude
   Code / Codex / Gemini / Grok to collaborate, run cross-agent PR review/re-review ("让 Claude 和
-  Codex 审 PR", "跨 Agent 复核"), or troubleshoot why a session cannot talk to live iTerm2 agent
-  tabs.
+  Codex 审 PR", "跨 Agent 复核"), or troubleshoot why a session cannot talk to live iTerm2 or
+  WezTerm agent tabs.
 ---
 
 # Skill: multi-agent-roundtable
 
 Coordinate **GitHub Copilot (host/moderator)** + **Claude Code** + **OpenAI Codex** + **Gemini CLI**
-+ **Grok CLI** as a live, adversarial engineering team on macOS with zero focus stealing, zero lock
-conflicts, and full untruncated transcripts.
++ **Grok CLI** as a live, adversarial engineering team on **macOS (iTerm2 + `it2`)** and
+**Windows (native WezTerm + PowerShell 5.1+)** with zero focus stealing, zero lock conflicts, and
+full untruncated transcripts.
 
 ---
 
@@ -44,46 +45,94 @@ discover the **cleanest, simplest, highest-quality solution**, not just the firs
 
 ---
 
-## 2. Why `bash + it2 CLI + Local Transcripts` Beats `computer-use` and `cli resume`
+## 2. Why `it2` / `wezterm cli` + Local Transcripts Beats `computer-use` and `cli resume`
 
 Never use `computer-use` MCP or `codex exec resume` / `claude --resume` to talk to agents that the
-user already has open in iTerm2 tabs.
+user already has open in iTerm2 or WezTerm tabs.
 
 | Transport | Reliability | Focus Stealing | Auth / Lock Risk | Output Integrity | Verdict |
 |---|---|---|---|---|---|
-| **`bash` + `it2` CLI + Local Transcripts** | Deterministic socket RPC (`~/Library/Application Support/iTerm2/private/socket`) | **Zero** (runs in background tabs) | No `computer-use` authorization needed; no active-writer lock conflict | **100% untruncated** from `~/.claude/projects/*.jsonl`, `~/.codex/sessions/*.jsonl`, `~/.gemini/tmp/*/chats/*.jsonl`, & `~/.grok/agent-host/sessions/*/session.sqlite` | **Always use this** |
+| **`it2` CLI (macOS) / `wezterm cli` (Windows) + Local Transcripts** | Deterministic local socket RPC (`~/Library/Application Support/iTerm2/private/socket` on macOS; `%USERPROFILE%\.local\share\wezterm\gui-sock-<PID>` on Windows) | **Zero** (runs in background tabs) | No `computer-use` authorization needed; no active-writer lock conflict | **100% untruncated** from `~/.claude/projects/*/*.jsonl`, `~/.codex/sessions/*/*/*/*.jsonl`, `~/.gemini/tmp/*/chats/session-*.{json,jsonl}`, & `~/.grok/sessions/*/*/chat_history.jsonl` or `~/.grok/agent-host/sessions/*/session.sqlite` | **Always use this** |
 | `computer-use` MCP | Fragile pixel clicking, window Z-order, IME/paste quirks | Steals focus / fights user's mouse | Frequently fails with `client is not authorized to use this service` | Screen OCR / cropped terminal viewport | **Never use for terminal agents** |
-| `codex exec resume` / `claude --resume` | Spawns second process against same session file | None | Fails with `already has an active writer` / `thread-store conflict`, or forks away from the user's visible tab | Returns only when process exits (loses live visibility) | **Fallback only when no live iTerm2 tab exists** |
+| `codex exec resume` / `claude --resume` | Spawns second process against same session file | None | Fails with `already has an active writer` / `thread-store conflict`, or forks away from the user's visible tab | Returns only when process exits (loses live visibility) | **Fallback only when no live terminal tab exists** |
 
-> **Sandbox note:** If a host session runs inside a restricted command sandbox that blocks
-> `~/Library/Application Support/iTerm2/private/socket`, request approval to run `it2` outside the
-> sandbox rather than falling back to `computer-use`.
+> **Sandbox note:** If a host session runs inside a restricted command sandbox that blocks the local
+> iTerm2 socket (macOS) or WezTerm GUI socket (Windows), request approval to run `it2` / `wezterm`
+> outside the sandbox rather than falling back to `computer-use`.
 
 ---
 
-## 3. Launching & Pairing Live iTerm2 Peer Tabs
+## 3. Launching & Pairing Live Peer Tabs (macOS iTerm2 & Windows WezTerm)
 
-Use the bundled helper script for every discovery, send, and transcript read:
+Use the bundled zero-dependency helper script for every discovery, send, viewport check, and
+transcript read. `roundtable_helper.py` auto-detects the native backend (`it2` first on macOS,
+`wezterm` first on Windows; overridable with `--backend it2|wezterm` or `ROUNDTABLE_BACKEND`):
 
 ```bash
+# macOS / Linux
 HELPER=~/.copilot/skills/multi-agent-roundtable/scripts/roundtable_helper.py
 ```
 
-### Step 1 — Discover live iTerm2 tabs
+```powershell
+# Windows (PowerShell 5.1+) — use a real Python 3.10+ install, not the WindowsApps Store stub
+$HELPER = Join-Path $env:USERPROFILE ".copilot\skills\multi-agent-roundtable\scripts\roundtable_helper.py"
+$LAUNCHER = Join-Path $env:USERPROFILE ".copilot\skills\multi-agent-roundtable\scripts\start-roundtable-tabs.ps1"
+```
+
+### Step 1 — Discover or launch live peer tabs
 
 ```bash
+# macOS (iTerm2 / it2)
 python3 "$HELPER" list
 ```
 
-Identify which tabs belong to **this** project/task (by tab name, repo name, or explicit user
-assignment).
+```powershell
+# Windows (WezTerm — filter strictly by exact normalized real repository path)
+python $HELPER list --cwd "<ABSOLUTE_REPO_PATH>"
+```
 
-**CRITICAL TAB-ISOLATION & HOT-CACHE RULE:**
-1. Multiple host sessions may run separate roundtables on the same Mac simultaneously (e.g., Project A tabs vs. Project B tabs). **Never** send messages into tabs owned by another project/session.
-2. **Always run all 4 persistent peer tabs in FULL-AUTONOMY, ZERO-POPUP mode and REUSE those hot tabs for BOTH reviews and Bake-Off coding** (NEVER cold-spawn headless `codex exec` / `claude -p` / `grok -p` when a hot tab exists — cold sessions lose project history and waste Prompt Cache!).
-3. **Workspace safety comes from isolated `git worktree` / clone paths, NOT from crippling hot tabs into `read-only` / `plan` mode.** During reviews, instruct peers to stay read-only; during Parallel Bake-Offs, assign each live hot tab its own dedicated `/tmp/bakeoff-<slug>-<agent>` directory and strictly forbid editing the shared primary checkout.
+Identify which tabs belong to **this** project/task (by exact real `cwd` on WezTerm, or by tab name,
+repo name, and explicit user assignment on iTerm2).
 
-Exact one-line full-autonomy launch commands for iTerm2 tabs (with `--resume` support to preserve warm history & Prompt Cache when restarting):
+**CRITICAL TAB-ISOLATION, HOT-CACHE & PERMISSION-SAFETY RULES:**
+1. Multiple host sessions may run separate roundtables simultaneously (e.g., Project A tabs vs. Project B tabs). **Never** send messages into tabs owned by another project/session, an ambiguous pane, or a bare shell (`PS ...>`, `C:\...>`, `user@host:...$`).
+2. **Reuse live persistent hot tabs for BOTH reviews and Bake-Off coding** (NEVER cold-spawn headless `codex exec` / `claude -p` / `gemini -p` / `grok -p` when a hot tab exists — cold sessions lose project history and reset Prompt Cache to 0%).
+3. **Safe CLI permissions by default; explicit user authorization required for dangerous bypass flags or destructive restarts:**
+   - The bundled Windows launcher (`start-roundtable-tabs.ps1`) and `roundtable_helper.py latest-session` default to **standard interactive CLI permissions** (no permission-bypass / sandbox-disable flags).
+   - Only enable full-autonomy zero-popup flags (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--approval-mode yolo --skip-trust`, `--permission-mode bypassPermissions --always-approve --no-plan --sandbox disabled`, or `-AllowDangerousPermissions`) when the user **explicitly authorizes** unattended execution — and always pair full-autonomy tabs with **physical workspace isolation** (dedicated `git worktree` / clone paths per writer; strict read-only instructions on shared primary checkouts).
+   - Restarting tabs with `start-roundtable-tabs.ps1 -Restart` is destructive and requires explicit `-ConfirmRestart`; even then it closes **only** verified tabs matching both the exact normalized real `-RepoPath` and `-Role`.
+
+#### Windows Idempotent WezTerm Tab Launcher (PowerShell 5.1+)
+
+```powershell
+# Default safe launch / idempotent reuse (standard CLI permissions, exact real-path + role matching)
+powershell.exe -ExecutionPolicy Bypass -File $LAUNCHER -RepoPath "<ABSOLUTE_REPO_PATH>"
+
+# Resume each CLI's latest exact parent session for this repo (never resumes subagents)
+powershell.exe -ExecutionPolicy Bypass -File $LAUNCHER -RepoPath "<ABSOLUTE_REPO_PATH>" -Resume
+
+# Restart verified hot tabs for this exact repo (requires explicit -ConfirmRestart)
+powershell.exe -ExecutionPolicy Bypass -File $LAUNCHER -RepoPath "<ABSOLUTE_REPO_PATH>" -Restart -ConfirmRestart -Resume
+
+# Optional explicit opt-in for unattended full-autonomy mode (use only when authorized + isolated worktrees)
+powershell.exe -ExecutionPolicy Bypass -File $LAUNCHER -RepoPath "<ABSOLUTE_REPO_PATH>" -AllowDangerousPermissions
+```
+
+> **Windows WezTerm notes:**
+> - Open WezTerm GUI once before running `start-roundtable-tabs.ps1` (or `roundtable_helper.py tabs`). Standard install paths (`%LOCALAPPDATA%\Programs\WezTerm\wezterm.exe`, `C:\Program Files\WezTerm\wezterm.exe`, Scoop) and live GUI sockets (`%USERPROFILE%\.local\share\wezterm\gui-sock-<PID>`) are auto-discovered without mutating User/Machine environment variables or auto-launching duplicate GUI instances.
+> - If multiple live WezTerm GUI instances are running, `roundtable_helper.py` fails fast rather than guessing — set `$env:WEZTERM_UNIX_SOCKET` explicitly to select one instance.
+> - Managed tabs are identified strictly by `tab_title` (`<Agent> (Hot) [<repo>]` or `<Agent> (Bakeoff) [<repo>]`, never freeform `pane.title` text) and verified against live `pane.title`, viewport text, and exact real `cwd` before any send, reuse, or restart.
+> - `-Resume` requires a verifiable explicit parent session ID for every agent being started (no `gemini latest` or fuzzy slug/basename fallback) and aborts before closing or spawning any tab if one is missing.
+
+#### Manual Launch Commands (macOS iTerm2 & Cross-Platform)
+
+**Safe default launch (standard CLI permissions):**
+- **Claude Code:** `cd "<ABSOLUTE_REPO_PATH>" && claude` (add `--resume <SESSION_UUID>` on restart)
+- **OpenAI Codex:** `codex -C "<ABSOLUTE_REPO_PATH>"` (restart: `codex resume -C "<ABSOLUTE_REPO_PATH>" <THREAD_UUID>`)
+- **Gemini CLI:** `cd "<ABSOLUTE_REPO_PATH>" && gemini` (add `--resume <SESSION_UUID>` or `--resume latest` on restart)
+- **Grok Build CLI:** `grok --cwd "<ABSOLUTE_REPO_PATH>"` (add `--resume <SESSION_UUID>` on restart)
+
+**Optional full-autonomy zero-popup launch (explicit user opt-in only — pair with isolated git worktrees):**
 
 - **Claude Code (zero popups, full autonomy):**
   ```bash
@@ -93,12 +142,12 @@ Exact one-line full-autonomy launch commands for iTerm2 tabs (with `--resume` su
 - **OpenAI Codex (zero popups, full autonomy, can read/write sibling worktrees):**
   ```bash
   codex --dangerously-bypass-approvals-and-sandbox -C "<ABSOLUTE_REPO_PATH>"
-  # Preserve hot session on restart: `codex --dangerously-bypass-approvals-and-sandbox -C "<PATH>" resume <THREAD_UUID>`
+  # Preserve hot session on restart: `codex resume --dangerously-bypass-approvals-and-sandbox -C "<PATH>" <THREAD_UUID>`
   ```
 - **Gemini CLI (YOLO zero popups, auto-trust, full shell & sibling worktree access):**
   ```bash
   cd "<ABSOLUTE_REPO_PATH>" && set -a && [ -f ~/.gemini/.env ] && source ~/.gemini/.env && set +a && gemini --approval-mode yolo --skip-trust --include-directories "/private/tmp,/tmp,$HOME/worktrees,$HOME/repos,$HOME/.copilot"
-  # Preserve hot session on restart: add `--resume latest`
+  # Preserve hot session on restart: add `--resume <SESSION_UUID>` (or `--resume latest`)
   # Note: macOS `/tmp` is a symlink to `/private/tmp` — BOTH must be listed in `--include-directories`
   # (alongside your worktrees directory, `$HOME/repos`, `$HOME/.copilot`, and matching entries
   # in `~/.gemini/trustedFolders.json`) so `isPathWithinWorkspace` exempts them from
@@ -109,37 +158,54 @@ Exact one-line full-autonomy launch commands for iTerm2 tabs (with `--resume` su
   grok --cwd "<ABSOLUTE_REPO_PATH>" --permission-mode bypassPermissions --always-approve --no-plan --sandbox disabled
   # Preserve hot session on restart: add `--resume <SESSION_UUID>` (or `-c`)
   ```
-  (After editing `~/.claude/settings.json`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, or `~/.grok/config.toml`, restart with `/exit` and the matching `--resume` command so new config loads while keeping full conversation context & Prompt Cache.)
+  (After editing `~/.claude/settings.json`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, or `~/.grok/config.toml`, restart with `/exit` and the matching `--resume` command so new config loads while keeping full conversation context & Prompt Cache. Use `roundtable_helper.py latest-session --agent all --cwd "<ABSOLUTE_REPO_PATH>"` to inspect exact parent session IDs without accidentally picking a subagent.)
 
 ### Step 2 — Send prompts reliably
 
 ```bash
+# macOS (iTerm2 / it2)
 python3 "$HELPER" send --session "<ITERM2_SESSION_ID>" --message "<PROMPT>"
 # Or for long/multiline prompts (avoids shell quoting bugs):
 python3 "$HELPER" send --session "<ITERM2_SESSION_ID>" --message-file /tmp/roundtable_prompt.txt
 ```
 
-`roundtable_helper.py send` wraps `~/.local/bin/it2 session send` (or `it2` on `PATH`), auto-detects Gemini CLI sessions and wraps their payload in standard **Bracketed Paste** (`ESC[200~ ... ESC[201~`) so multiline prompts and bare `!` (e.g. PR IDs like `!12345`) arrive atomically as trusted user input without toggling Gemini's `!` shell mode, then pauses briefly after paste and submits cleanly with `\r` (with an extra submit guard for Codex v0.180+ multiline paste).
+```powershell
+# Windows (WezTerm — verify exact repo cwd & role before sending; refuses bare shells)
+python $HELPER send --session "<PANE_ID>" --cwd "<ABSOLUTE_REPO_PATH>" --role hot --message-file "$env:TEMP\roundtable_prompt.txt"
+```
 
-> **Gemini inline-only rule:** Always pass prompt text to Gemini via `roundtable_helper.py send --message-file /tmp/prompt.txt` (which sends the file's contents **inline** as user input via Bracketed Paste). **NEVER** send Gemini a short message telling it to read `/tmp/prompt.txt` with its file tool: Gemini's `extractUntrustedContext` taints paths read from external tool outputs and forces `Untrusted Command Flags Detected` approval prompts on every subsequent `git -C <worktree>` shell command, even under `--approval-mode yolo`!
+- On **macOS (`it2`)**, `roundtable_helper.py send` wraps `~/.local/bin/it2 session send` (or `it2` on `PATH`), auto-detects Gemini CLI sessions and wraps their payload in standard **Bracketed Paste** (`ESC[200~ ... ESC[201~`) so multiline prompts and bare `!` (e.g. PR IDs like `!12345`) arrive atomically as trusted user input without toggling Gemini's `!` shell mode, then pauses briefly after paste and submits cleanly with `\r` (with optional `--extra-enter` for long Codex v0.180+ multiline pastes).
+- On **Windows (`wezterm`)**, `roundtable_helper.py send` verifies the pane exists, matches exact `--cwd` (defaulting to current directory) and explicit managed `--role` (default `hot`, from `tab_title` only), confirms live `pane.title` matches the agent without conflict/shell/empty status (explicit `--agent` cannot override a conflict or bare shell), and confirms non-empty non-shell viewport text; then sends normalized UTF-8 bytes via `wezterm cli --no-auto-start send-text` (native bracketed paste, avoiding Windows `\r\n` pipe mangling), waits for paste settle, and submits a separate standalone `\r` via `send-text --no-paste`. All WezTerm RPCs enforce a timeout (default 60s, `ROUNDTABLE_WEZTERM_TIMEOUT`) and abort without retrying or spawning a new GUI on timeout.
+
+> **Gemini inline-only rule:** Always pass prompt text to Gemini via `roundtable_helper.py send --message-file <prompt_file>` (which sends the file's contents **inline** as user input via Bracketed Paste). **NEVER** send Gemini a short message telling it to read an external prompt file with its file tool: Gemini's `extractUntrustedContext` taints paths read from external tool outputs and forces `Untrusted Command Flags Detected` approval prompts on every subsequent `git -C <worktree>` shell command, even under `--approval-mode yolo`!
 
 ### Step 3 — Read replies (screen for live status, local transcript store for complete text)
 
 - **Quick liveness check (is the peer still working or done?):**
   ```bash
-  python3 "$HELPER" screen --session "<ITERM2_SESSION_ID>" --lines 40
+  # macOS
+  python3 "$HELPER" screen --session "<ITERM2_SESSION_ID>" --lines 45
+  ```
+  ```powershell
+  # Windows
+  python $HELPER screen --session "<PANE_ID>" --lines 45
   ```
 - **Complete untruncated reply (never clipped by TUI wrapping or user scrollback!):**
   ```bash
-  python3 "$HELPER" read-jsonl --agent claude [--hint "<claude-session-uuid-prefix>"]
-  python3 "$HELPER" read-jsonl --agent codex  [--hint "<codex-session-uuid-prefix>"]
-  python3 "$HELPER" read-jsonl --agent gemini [--hint "<gemini-session-uuid-prefix>"]
-  python3 "$HELPER" read-jsonl --agent grok   [--hint "<grok-session-uuid-prefix>"]
+  # Add `--cwd "<ABSOLUTE_REPO_PATH>"` to strictly select that repo's parent session (excludes subagents)
+  python3 "$HELPER" read-jsonl --agent claude [--cwd "<REPO>"] [--hint "<claude-session-uuid-prefix>"]
+  python3 "$HELPER" read-jsonl --agent codex  [--cwd "<REPO>"] [--hint "<codex-session-uuid-prefix>"]
+  python3 "$HELPER" read-jsonl --agent gemini [--cwd "<REPO>"] [--hint "<gemini-session-uuid-prefix>"]
+  python3 "$HELPER" read-jsonl --agent grok   [--cwd "<REPO>"] [--hint "<grok-session-uuid-prefix>"]
   ```
-  - Claude reads `~/.claude/projects/*/*.jsonl` (`message.role == "assistant"`).
-  - Codex reads `~/.codex/sessions/*/*/*/*.jsonl` (`response_item` assistant / `agent_message`).
-  - Gemini reads `~/.gemini/tmp/*/chats/session-*.jsonl` (`type == "gemini"`).
-  - Grok reads `~/.grok/agent-host/sessions/*/session.sqlite` (`cursorDiskKV` `agentKv:blob:*` JSON with `role == "assistant"`).
+  - **Claude Code:** reads `~/.claude/projects/*/*.jsonl` (`message.role == "assistant"`, requiring verifiable in-file `cwd` under `--cwd`, excluding `agent-*.jsonl`, `subagents/`, and `isSidechain: true` records).
+  - **OpenAI Codex:** reads `~/.codex/sessions/*/*/*/*.jsonl` (`task_complete.last_agent_message`, `response_item` assistant `output_text`/`text`, and `agent_message`; excludes subagent sessions via `session_meta`).
+  - **Gemini CLI:** reads both `~/.gemini/tmp/*/chats/session-*.json` and `session-*.jsonl` (`type == "gemini"`), requiring verifiable non-conflicting project attribution (`projects.json` / `.project_root` / SHA-256) and explicit `sessionId` for `--resume` (no basename or `latest` fallback).
+  - **Grok CLI:** reads both `~/.grok/sessions/*/*/chat_history.jsonl` (using `summary.json` `cwd`) and `~/.grok/agent-host/sessions/*/session.sqlite` (read-only RFC 8089 `file://` URI, `cursorDiskKV` `agentKv:blob:*` JSON with `role == "assistant"`), excluding subagents.
+- **Inspect latest parent session IDs (safe resume commands by default):**
+  ```bash
+  python3 "$HELPER" latest-session --agent all --cwd "<ABSOLUTE_REPO_PATH>"
+  ```
 
 ---
 
@@ -247,29 +313,37 @@ Use as the **default workflow** for any non-trivial feature, performance optimiz
 
 1. **Create one isolated clean clone or `git worktree` per contender (NEVER touch the shared primary checkout!):**
    ```bash
+   # macOS / Linux
    gh repo clone "<OWNER/REPO>" "/tmp/bakeoff-<slug>-claude" -- --depth 1 --branch main
    gh repo clone "<OWNER/REPO>" "/tmp/bakeoff-<slug>-codex"  -- --depth 1 --branch main
    gh repo clone "<OWNER/REPO>" "/tmp/bakeoff-<slug>-gemini" -- --depth 1 --branch main
    gh repo clone "<OWNER/REPO>" "/tmp/bakeoff-<slug>-grok"   -- --depth 1 --branch main
    # Create a dedicated branch in each clone: bakeoff/<slug>-<agent>
    ```
+   ```powershell
+   # Windows (PowerShell 5.1+ — isolated git worktrees under $env:TEMP)
+   git worktree add -b "bakeoff/<slug>-claude" (Join-Path $env:TEMP "bakeoff-<slug>-claude") origin/main
+   git worktree add -b "bakeoff/<slug>-codex"  (Join-Path $env:TEMP "bakeoff-<slug>-codex")  origin/main
+   git worktree add -b "bakeoff/<slug>-gemini" (Join-Path $env:TEMP "bakeoff-<slug>-gemini") origin/main
+   git worktree add -b "bakeoff/<slug>-grok"   (Join-Path $env:TEMP "bakeoff-<slug>-grok")   origin/main
+   ```
    (For the host contender, use an isolated worktree session so it gets its own clean checkout automatically.)
-2. **Dispatch EVERY contender directly into its LIVE HOT iTerm2 TAB via `roundtable_helper.py send` (NEVER cold-spawn headless `codex exec` / `claude -p` / `grok -p` when a hot tab exists!):**
+2. **Dispatch EVERY contender directly into its LIVE HOT TAB (iTerm2 on macOS / WezTerm on Windows) via `roundtable_helper.py send` (NEVER cold-spawn headless `codex exec` / `claude -p` / `grok -p` when a hot tab exists!):**
    - Each live hot tab already holds the warm project history (architecture mental model, prior PR pitfalls, original reference specs) and maximizes Prompt Cache reuse.
-   - Give every hot tab the **EXACT same problem statement, hard constraints, and verification command**, PLUS its **own exclusive target directory** (`/tmp/bakeoff-<slug>-<agent>`), explicitly instructing:
-     - **Edit, build, test, and commit ONLY inside `/tmp/bakeoff-<slug>-<agent>`** (NEVER modify the shared primary repo!).
+   - Give every hot tab the **EXACT same problem statement, hard constraints, and verification command**, PLUS its **own exclusive target directory** (`/tmp/bakeoff-<slug>-<agent>` on macOS or `$env:TEMP\bakeoff-<slug>-<agent>` on Windows), explicitly instructing:
+     - **Edit, build, test, and commit ONLY inside its assigned Bake-Off directory** (NEVER modify the shared primary repo!).
      - Use your own background subagent if helpful, keep your main tab responsive, pass full tests/build with 0 warnings, and leave a clean commit on `bakeoff/<slug>-<agent>`.
-   - Zero human approvals needed because all 4 hot tabs run in full-autonomy mode (`--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` / `--approval-mode yolo` / `--permission-mode bypassPermissions --always-approve --no-plan --sandbox disabled`).
+   - If the user explicitly opted into full-autonomy mode (`-AllowDangerousPermissions` or the opt-in flags in Section 3), contenders run unattended inside their isolated worktrees; otherwise standard CLI approval prompts apply.
 3. **Objective scorecard + Cross-Agent Judging (in the SAME hot tabs!):**
    - Collect hard metrics for every contender: build/test pass rate, warnings, diff size (`git diff --stat origin/main...HEAD`), complexity, and (where relevant) benchmark latency/throughput or offscreen visual checks.
-   - Ask all 4 hot tabs to read **all competing diffs** (`git -C /tmp/bakeoff-<slug>-<peer> diff origin/main...HEAD`) — zero sandbox barriers because every tab has full read/shell access — and rank them on:
+   - Ask all 4 hot tabs to read **all competing diffs** (`git -C <bakeoff-dir> diff origin/main...HEAD`) and rank them on:
      1. **Architectural elegance & simplicity** (smallest state surface, fewest race conditions)
      2. **Correctness & edge-case safety** (zero P0/P1 flaws)
      3. **Measured performance / UX quality**
      4. **Standout ideas or tests worth harvesting from non-winning branches**
 4. **Pick ONE winner + harvest best-of-breed gems + clean up:**
    - Open the PR from the **single winning architecture** (synthesizing runners-up's best edge-case guards & regression tests into the winning branch — NEVER line-by-line merge conflicting PRs).
-   - Run one fast Round-2 adversarial delta review in the hot tabs on the final winning commit, squash-merge to `main`, and remove all temporary `/tmp/bakeoff-<slug>-*` clones cleanly.
+   - Run one fast Round-2 adversarial delta review in the hot tabs on the final winning commit, squash-merge to `main`, and remove all temporary Bake-Off clones/worktrees and `bakeoff/<slug>-*` branches cleanly.
 
 ---
 
@@ -278,15 +352,32 @@ Use as the **default workflow** for any non-trivial feature, performance optimiz
 - **Strict read-only peers on primary checkouts:** Reviewers in shared local clones must NEVER edit
   files, switch branches, or run destructive git commands. All edits happen in isolated child
   worktree sessions.
-- **No cross-session tab stomping:** Always verify tab title/directory before sending. Never assume
-  "first claude tab" belongs to your task when multiple projects are open.
-- **Multiline paste into Codex TUI:** Codex v0.180+ sometimes keeps pasted multiline prompts in the
-  composer buffer until an explicit CR arrives; `roundtable_helper.py send` handles the paste delay
-  and `\r` submission, and checking `screen` confirms `Working (...)` started.
-- **Gemini CLI `!` shell-mode & untrusted-flag taint traps:** Never send raw multiline prompts to Gemini CLI without Bracketed Paste (`roundtable_helper.py send` handles this automatically for detected Gemini tabs) — raw `\n` clears the composer buffer and lets a subsequent `!` (such as `!12345`) toggle shell mode and execute prompt text as bash. Also never ask Gemini to `read_file` a `/tmp/*.txt` prompt file; always inline via `roundtable_helper.py send --message-file` AND launch Gemini with `--include-directories "<WORKTREES_DIR>,/private/tmp,/tmp"` so sibling worktree paths stay inside Gemini's trusted workspace.
+- **No cross-session tab stomping or bare-shell injection:** Always verify exact repository real path
+  (`--cwd` on WezTerm) and tab role (`--role hot` vs `bakeoff`) before sending or restarting. Never
+  assume "first claude tab" belongs to your task when multiple projects are open, never send prompts
+  into a pane that exited to a bare shell (`PS ...>`, `C:\...>`, `user@host:...$`), and never guess
+  across multiple live WezTerm GUI sockets.
+- **Safe CLI permissions & explicit authorization:** Keep default CLI permissions unless the user
+  explicitly opts in to bypass flags (`-AllowDangerousPermissions` / `--allow-dangerous-permissions`),
+  and require explicit `-ConfirmRestart` before terminating any managed tabs.
+- **Exact parent-session selection (never resume subagents):** Always pass `--cwd` to
+  `latest-session` / `read-jsonl` when multiple repos exist; `roundtable_helper.py` excludes Claude
+  `agent-*.jsonl` / sidechain records, Codex subagent `session_meta`, and Gemini/Grok subagents so
+  `--resume` never attaches to a child subagent or another repository.
+- **Multiline paste into Codex & Windows WezTerm TUIs:** Codex v0.180+ sometimes keeps pasted
+  multiline prompts in the composer buffer until an explicit CR arrives; `roundtable_helper.py send`
+  delivers UTF-8 multiline text via Bracketed Paste (`it2` Gemini wrapping or WezTerm native
+  `send-text`) followed by a settle delay and standalone `\r` (`--no-paste` on WezTerm), and checking
+  `screen` confirms `Working (...)` started.
+- **Gemini CLI `!` shell-mode & untrusted-flag taint traps:** Never send raw multiline prompts to
+  Gemini CLI without Bracketed Paste (`roundtable_helper.py send` handles this automatically) — raw
+  `\n` clears the composer buffer and lets a subsequent `!` (such as `!12345`) toggle shell mode and
+  execute prompt text as a shell command. Also never ask Gemini to `read_file` an external prompt
+  file; always inline via `roundtable_helper.py send --message-file` AND launch Gemini with
+  `--include-directories` covering your worktree/temp roots when using YOLO mode.
 - **Do not trust terminal viewport for long reports:** TUI status bars, line wrapping, and user
-  scrolling (`New activity · ↓ Back to bottom`) truncate `it2 session read`. Always use `read-jsonl`
-  for full structured synthesis.
+  scrolling (`New activity · ↓ Back to bottom`) truncate `it2 session read` / `wezterm cli get-text`.
+  Always use `read-jsonl` for full structured synthesis.
 - **No echo-chamber anchoring or ungrounded approvals:** Never leak moderator recommendations into
   Round-1 Red-Team prompts or author narratives into Playbook B diffs, and never count an approval on
   a deleted/rerouted/retuned config or policy change without Chesterton's Fence `git log -S` /
